@@ -1,0 +1,13 @@
+[build]
+target = "riscv64imac-unknown-none-elf"
+
+[unstable]
+# Rebuild core and compiler builtins for the ISA below, not stock RV64IMAC
+build-std = ["core"]
+build-std-features = ["compiler-builtins-mem"]
+
+[target.riscv64imac-unknown-none-elf]
+rustflags = [
+    "-Ctarget-feature=-c,-zca,+zicsr,-relax",
+    "-Clink-arg=--no-relax",
+]
