@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-use core::panic::PanicInfo;
+use core::{arch::global_asm, hint::spin_loop, panic::PanicInfo};
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
@@ -15,7 +15,7 @@ const UART_LSR: usize = 5;
 const UART_LSR_THRE: u8 = 1 << 5;
 
 // Entrypoint + set up stack pointer
-core::arch::global_asm!(include_str!("start.s"), main = sym main);
+global_asm!(include_str!("start.s"), main = sym main);
 
 extern "C" fn main() -> ! {
     // Registers are 8-bit so use u8 pointer
@@ -25,7 +25,7 @@ extern "C" fn main() -> ! {
     unsafe {
         while uart0_lsr.read_volatile() & UART_LSR_THRE == 0 {
             // Wait
-            core::hint::spin_loop();
+            spin_loop();
         }
         uart0_thr.write_volatile(b'!');
     }
