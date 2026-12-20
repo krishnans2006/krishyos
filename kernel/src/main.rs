@@ -8,24 +8,14 @@ fn panic(_info: &PanicInfo) -> ! {
     loop {}
 }
 
-core::arch::global_asm!(
-    r#"
-    .pushsection .text._start, "ax", @progbits
-    .balign 4
-    .globl _start
-_start:
-    lla sp, __stack_top
-    tail {main}
-    .popsection
-    "#,
-    main = sym main,
-);
-
 // UART0 is an NS16550 UART
 const UART0_MMIO_BASE: usize = 0x1000_0000;
 const UART_THR: usize = 0;
 const UART_LSR: usize = 5;
 const UART_LSR_THRE: u8 = 1 << 5;
+
+// Entrypoint + set up stack pointer
+core::arch::global_asm!(include_str!("start.s"), main = sym main);
 
 extern "C" fn main() -> ! {
     // Registers are 8-bit so use u8 pointer
