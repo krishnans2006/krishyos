@@ -46,8 +46,11 @@
 
         env = {
           RUST_SRC_PATH = "${toolchain}/lib/rustlib/src/rust/library";
-          # Cargo appends the ELF and any arguments after `--`
-          CARGO_TARGET_RISCV64IMAC_UNKNOWN_NONE_ELF_RUNNER = "${qemu}/bin/qemu-system-riscv64 -readconfig ${./tools/qemu.cfg} -nographic -serial mon:stdio -serial pty -kernel";
+
+          CARGO_TARGET_RISCV64IMAC_UNKNOWN_NONE_ELF_RUNNER = pkgs.writeShellScript "qemu-runner" ''
+            echo 'QEMU: To exit, press Ctrl+A then X' >&2
+            exec "${qemu}/bin/qemu-system-riscv64" -readconfig "${./tools/qemu.cfg}" -nographic -serial mon:stdio -serial pty -kernel "$@"
+          '';
         };
       };
     };
