@@ -3,7 +3,7 @@
 
 mod drivers;
 
-use core::{arch::global_asm, panic::PanicInfo};
+use core::{arch::global_asm, hint::spin_loop, panic::PanicInfo};
 
 use crate::drivers::uart::Uart;
 
@@ -19,5 +19,7 @@ extern "C" fn main() -> ! {
     let uart0 = unsafe { Uart::new(0x1000_0000) };
     uart0.write_line(b"Test ;)");
 
-    loop {}
+    loop {
+        spin_loop();
+    }
 }
