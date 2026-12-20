@@ -1,0 +1,7 @@
+[default_config]
+assembler = "gas"
+instruction_set = "riscv"
+
+[default_config.opts]
+# Rust expands operands in global_asm!
+diagnostics = false
