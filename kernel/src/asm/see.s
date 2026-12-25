@@ -138,7 +138,7 @@ unexp_mmode_interrupt:
 unexp_mmode_exception:
     # FAILURE
     li      t0, VTEST_ADDR  # in case we're called from unexp_mmode_*
-    li      t1, 0x3333
+    li      t1, 0x00013333  # Failure marker with QEMU exit status 1
     sw      t1, (t0)
 2:  # SUCCESS
     li      t1, 0x5555
