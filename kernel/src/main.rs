@@ -3,15 +3,11 @@
 
 mod devices;
 mod drivers;
+mod panic;
 mod trap;
 
 use crate::devices::UART0;
-use core::{arch::global_asm, hint::spin_loop, panic::PanicInfo};
-
-#[panic_handler]
-fn panic(_info: &PanicInfo) -> ! {
-    loop {}
-}
+use core::{arch::global_asm, hint::spin_loop};
 
 // Assembly!
 global_asm!(include_str!("asm/start.s"), main = sym main); // Entrypoint
