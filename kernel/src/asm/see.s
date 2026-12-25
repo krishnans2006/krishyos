@@ -137,6 +137,7 @@ handle_ecall_from_smode:
 unexp_mmode_interrupt:
 unexp_mmode_exception:
     # FAILURE
+    li      t0, VTEST_ADDR  # in case we're called from unexp_mmode_*
     li      t1, 0x3333
     sw      t1, (t0)
 2:  # SUCCESS
