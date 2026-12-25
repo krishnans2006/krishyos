@@ -2,18 +2,20 @@
 #![no_main]
 
 mod drivers;
-
-use core::{arch::global_asm, hint::spin_loop, panic::PanicInfo};
+mod trap;
 
 use crate::drivers::uart::Uart;
+use core::{arch::global_asm, hint::spin_loop, panic::PanicInfo};
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     loop {}
 }
 
-// Entrypoint + set up stack pointer
-global_asm!(include_str!("start.s"), main = sym main);
+// Assembly!
+global_asm!(include_str!("asm/start.s"), main = sym main); // Entrypoint
+global_asm!(include_str!("asm/see.s")); // Supervisor Execution Environment
+global_asm!(include_str!("asm/trap.s"), handle_smode_trap = sym trap::handle_smode_trap);
 
 extern "C" fn main() -> ! {
     let uart0 = unsafe { Uart::new(0x1000_0000) };
