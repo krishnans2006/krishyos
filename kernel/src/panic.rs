@@ -1,10 +1,10 @@
 use crate::devices::UART0;
-use core::{arch::asm, fmt::Write as _, hint::spin_loop, panic::PanicInfo};
+use core::{fmt::Write as _, hint::spin_loop, panic::PanicInfo};
+use riscv::interrupt;
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    // Disable interrupts
-    unsafe { asm!("csrci sstatus, 2", options(nostack)) };
+    interrupt::disable();
 
     let _ = writeln!(&UART0, "{info}");
 

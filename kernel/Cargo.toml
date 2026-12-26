@@ -12,3 +12,5 @@ bench = false
 mod_module_files = "deny"
 
 [dependencies]
+riscv = { version = "0.16.1", features = ["s-mode"] }
+riscv-rt = { version = "0.18.0", features = ["pre-init", "s-mode", "single-hart"] }

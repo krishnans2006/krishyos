@@ -1,12 +1,11 @@
-.pushsection .text._start, "ax", @progbits
+.pushsection .init.pre_init, "ax", @progbits
 
-.globl _start
+.globl __pre_init
+.type __pre_init, @function
 .balign 4
-_start:
-_mmode_start:
-    # Set initial stack pointer
-    # This could be done in _smode_start, but seems better to set early
-    lla     sp, __stack_top
+__pre_init:
+    # https://docs.rs/riscv-rt/0.18.0/riscv_rt/#pre-init
+    # We already have sp, gp, s0-s2
 
     # Configure physical memory protection (PMP)
 
@@ -20,9 +19,9 @@ _mmode_start:
     li      t0, (0x80000000>>2) | ((0x8000000>>3)-1)
     csrw    pmpaddr2, t0
 
-    # pmpcfg2 = 1'00'11'111 (L,NAPOT,XWR)
-    # pmpcfg1 = 1'00'11'011 (L,NAPOT,RW)
-    # pmpcfg0 = 1'00'11'000 (L,NAPOT,na)
+    # pmpcfg0 2 = 1'00'11'111 (L,NAPOT,XWR)
+    # pmpcfg0 1 = 1'00'11'011 (L,NAPOT,RW)
+    # pmpcfg0 0 = 1'00'11'000 (L,NAPOT,na)
     li      t0, 0x9f9b98
     csrw    pmpcfg0, t0
 
@@ -44,8 +43,13 @@ _mmode_start:
     # Allow S-mode to read cycle, time, and instret
     csrs    mcounteren, 7
 
-    # Switch to S-mode (MPP=01, SIE=0, MPIE=1)
+    # Allow U-mode to read cycle, time, and instret
+    csrs    scounteren, 7
 
+    # Initialize sscratch to 0
+    csrw    sscratch, zero
+
+    # Return to the runtime in S-mode (MPP=01, SIE=0, MPIE=1)
     # MPP=01 sets S-mode, but this only applies on mret
     # S-mode interrupts will be enabled later, once stvec is set up
     # MPIE=1 sets MIE=1 on mret, so we get M-mode interrupts
@@ -54,27 +58,9 @@ _mmode_start:
     li      t1, 0x0880
     csrc    mstatus, t0
     csrs    mstatus, t1
-
-    lla     t0, _smode_start
-    csrw    mepc, t0  # Go to S-mode entry point on mret
+    csrw    mepc, ra
     mret
 
-_smode_start:
-    # S-mode trap handler (trap.s)
-    lla     t0, _smode_trap_entry
-    csrw    stvec, t0
-
-    # Allow U-mode to read cycle, time, and instret
-    csrs    scounteren, 7
-
-    # Initialize sscratch to 0
-    csrw    sscratch, zero
-
-    # Set fp, ra
-    mv      fp, zero
-    lla     ra, halt_success  # defined in see.s
-
-    # Jump to Rust
-    tail    {main}
+.size __pre_init, . - __pre_init
 
 .popsection

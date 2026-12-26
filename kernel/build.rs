@@ -1,4 +1,5 @@
 fn main() {
-    println!("cargo::rerun-if-changed=kernel.ld");
-    println!("cargo::rustc-link-arg-bin=krishyos=-Tkernel.ld");
+    println!("cargo::rerun-if-changed=memory.x");
+    println!("cargo::rustc-link-arg-bin=krishyos=-Tmemory.x");
+    println!("cargo::rustc-link-arg-bin=krishyos=-Tlink.x");
 }
