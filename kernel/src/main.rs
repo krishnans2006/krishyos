@@ -1,16 +1,14 @@
 #![no_std]
 #![no_main]
 
+mod asm;
 mod devices;
 mod drivers;
 mod panic;
 mod trap;
 
 use crate::devices::UART0;
-use core::{arch::global_asm, hint::spin_loop};
-
-global_asm!(include_str!("asm/start.s")); // Entrypoint
-global_asm!(include_str!("asm/see.s")); // SEE (Minimal SBI)
+use core::hint::spin_loop;
 
 #[riscv_rt::entry]
 fn main() -> ! {
