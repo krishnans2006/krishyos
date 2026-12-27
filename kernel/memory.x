@@ -12,9 +12,10 @@ REGION_ALIAS("REGION_BSS", RAM);
 REGION_ALIAS("REGION_HEAP", RAM);
 REGION_ALIAS("REGION_STACK", RAM);
 
-/* Tell link.x the stack properties */
+/* Tell link.x the hart and stack properties */
+_max_hart_id = 3;
 _hart_stack_size = 4K;
-_stack_start = ALIGN(ADDR(.stack), 16) + _hart_stack_size;
+_stack_start = ALIGN(ADDR(.stack), 16) + (_max_hart_id + 1) * _hart_stack_size;
 
 /* Align .rodata and .data with page size */
 SECTIONS {

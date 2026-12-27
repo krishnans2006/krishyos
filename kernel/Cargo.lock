@@ -19,6 +19,7 @@ name = "krishyos"
 version = "0.1.0"
 dependencies = [
  "riscv",
+ "riscv-peripheral",
  "riscv-rt",
 ]
 
@@ -68,6 +69,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+]
+
+[[package]]
+name = "riscv-peripheral"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "abaeb1973471ded96f54cdbc580e17a9b2f73aee7c6708daca2414b20b98c9ac"
+dependencies = [
+ "embedded-hal",
+ "pastey",
+ "riscv",
 ]
 
 [[package]]

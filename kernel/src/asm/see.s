@@ -97,11 +97,17 @@ handle_ecall_from_smode:
     bne     a7, t0, 1f
     bnez    a6, unsupported_function
 
-    # Write stcmp_new, a uint64_t, to mtimecmp MMIO register. After this, we
-    # can use a0 and a1 as temporary registers. Just need to zero a0 before
-    # returning to indicate success.
-    li      t0, MTCMP_ADDR
+    # Write stcmp_new, a uint64_t in a0, to this hart's mtimecmp MMIO register
+    # The registers are 8 bytes apart (since 64-bit) so offset by 8 * hart_id
+    csrr    t0, mhartid
+    slli    t0, t0, 3
+    li      a1, MTCMP_ADDR
+    add     t0, t0, a1
     sd      a0, (t0)
+
+    # After this, we can use a0 and a1 as temporary registers
+    # Since we've extracted the intended mtimecmp value from a0
+    # Just need to zero a0 before returning to indicate success
 
     # Depending on the value written to mtcmp, the timer interrupt may
     # already be asserted. To handle either case, we want to effect the

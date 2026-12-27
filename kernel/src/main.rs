@@ -8,18 +8,26 @@ mod panic;
 mod trap;
 
 use crate::devices::UART0;
-use core::hint::spin_loop;
+use core::fmt::Write as _;
+use riscv_peripheral::aclint::mswi::MSIP;
 
 #[riscv_rt::entry]
-fn main() -> ! {
-    UART0.write_line(b"Test ;)");
+fn main(hart_id: usize) -> ! {
+    let _ = writeln!(&UART0, "Hart {hart_id} is up!");
 
-    // Quick test of traps/exceptions/panic handler
-    unsafe {
-        riscv::asm::ebreak();
+    if hart_id == 0 {
+        let _ = writeln!(&UART0, "Hart {hart_id} is starting other harts...");
+
+        // We want to trigger a machine software interrupt on harts 1, 2, 3
+        // MSIP registers are located at 0x0200_0000 + 4 * hart_id
+        // These registers aren't CSRs (!), we can use the MSIP struct
+        // There's a nicer way to do this using hart numbers but whatever
+        for address in [0x0200_0004, 0x0200_0008, 0x0200_000c] {
+            unsafe { MSIP::new(address) }.pend();
+        }
     }
 
     loop {
-        spin_loop();
+        riscv::asm::wfi();
     }
 }

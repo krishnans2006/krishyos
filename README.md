@@ -10,6 +10,17 @@ cargo run
 
 ## Notes
 
+### Startup hooks in riscv-rt
+
+Just for reference.
+
+- `_mp_hook`: Runs on every hart before RAM initialiation, picks the boot hart
+- `__pre_init`: Runs only on the boot hart before RAM initialization
+- `__post_init`: Runs only on the boot hart after RAM initialization
+- `#[entry]`: Runs on all harts after RAM and trap initialization
+
+### U-mode traps
+
 Current setup won't easily extend to handle U-mode traps, particularly the part where we switch to the kernel stack (saved in `sscratch` while in U-mode). To accomplish this, we can either override `_start_trap`, or use something like `_pre_init_trap` or `pre-default-start-trap` (TODO research on which is optimal). It could look something like this:
 
 ```asm
