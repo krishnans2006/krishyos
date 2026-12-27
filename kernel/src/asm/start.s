@@ -11,12 +11,12 @@ __pre_init:
 
     # [0x00000000, 0x00000100) guard - none
     # [0x00000000, 0x80000000) MMIO  - read/write
-    # [0x80000000, 0x88000000) RAM   - read/write/execute
+    # [0x80000000, 0x80800000) RAM   - read/write/execute
     li      t0, (0>>2) | ((0x100>>3)-1)
     csrw    pmpaddr0, t0
     li      t0, (0>>2) | ((0x80000000>>3)-1)
     csrw    pmpaddr1, t0
-    li      t0, (0x80000000>>2) | ((0x8000000>>3)-1)
+    li      t0, (0x80000000>>2) | ((0x00800000>>3)-1)
     csrw    pmpaddr2, t0
 
     # pmpcfg0 2 = 1'00'11'111 (L,NAPOT,XWR)
