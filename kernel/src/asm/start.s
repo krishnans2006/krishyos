@@ -1,6 +1,6 @@
-.equ    CLINT_MSIP_BASE, 0x02000000
-
 .pushsection .init.mp_hook, "ax", @progbits
+
+.equ    CLINT_MSIP_BASE, 0x02000000
 
 .globl _mp_hook
 .type _mp_hook, @function
