@@ -1,3 +1,4 @@
+use super::Read;
 use core::hint::spin_loop;
 
 // NS16550 UART register offsets and bitmasks
@@ -18,17 +19,15 @@ impl Uart {
         Self { base }
     }
 
-    fn wait_for(&self, lsr_mask: u8) {
+    fn has_status(&self, lsr_mask: u8) -> bool {
         let lsr = (self.base + LSR) as *const u8;
-        while unsafe { lsr.read_volatile() & lsr_mask == 0 } {
-            spin_loop();
-        }
+        unsafe { lsr.read_volatile() & lsr_mask != 0 }
     }
 
-    pub fn read_byte(&self) -> u8 {
-        self.wait_for(LSR_DR);
-        let rbr = (self.base + RBR) as *const u8;
-        unsafe { rbr.read_volatile() }
+    fn wait_for(&self, lsr_mask: u8) {
+        while !self.has_status(lsr_mask) {
+            spin_loop();
+        }
     }
 
     pub fn write_byte(&self, byte: u8) {
@@ -36,21 +35,25 @@ impl Uart {
         let thr = (self.base + THR) as *mut u8;
         unsafe { thr.write_volatile(byte) }
     }
+}
 
-    #[allow(dead_code)]
-    pub fn read_line(&self, buf: &mut [u8]) -> usize {
-        let mut i = 0;
-
-        while i < buf.len() {
-            let byte = self.read_byte();
-            if byte == b'\n' {
-                break;
-            }
-            buf[i] = byte;
-            i += 1;
+impl Read for Uart {
+    fn read(&self, buf: &mut [u8]) -> usize {
+        if buf.is_empty() {
+            return 0;
         }
 
-        i
+        self.wait_for(LSR_DR);
+
+        let rbr = (self.base + RBR) as *const u8;
+        for (i, slot) in buf.iter_mut().enumerate() {
+            if i != 0 && !self.has_status(LSR_DR) {
+                return i;
+            }
+            *slot = unsafe { rbr.read_volatile() };
+        }
+
+        buf.len()
     }
 }
 
