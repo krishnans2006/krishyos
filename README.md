@@ -31,3 +31,10 @@ j smode_trap_handler
 ```
 
 In this case, `umode_trap_handler` would read the user's `sp` from `sscratch`, save it, handle the trap, then run preemption to switch to a different user thread, putting that thread's `sp` into `sscratch` before returning to U-mode. This should work for preemption. `smode_trap_handler` should just work as normal, with no preemption.
+
+## Credits
+
+- [Slides from UIUC's ECE 391 (Fall 2025)](https://courses.grainger.illinois.edu/ece391/fa2025/)
+- [Slides from UIUC's ECE 498 OS (Fall 2026)](https://courses.grainger.illinois.edu/ece498os/fa2026/)
+- [Philipp Oppermann - Writing an OS in Rust](https://os.phil-opp.com/)
+- [Mara Bos - Rust Atomics and Locks](https://mara.nl/atomics/)
