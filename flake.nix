@@ -49,7 +49,7 @@
 
           CARGO_TARGET_RISCV64IMAC_UNKNOWN_NONE_ELF_RUNNER = pkgs.writeShellScript "qemu-runner" ''
             echo 'QEMU: To exit, press Ctrl+A then X' >&2
-            exec "${qemu}/bin/qemu-system-riscv64" -readconfig "${./tools/qemu.cfg}" -nographic -serial mon:stdio -serial pty -kernel "$@"
+            exec "${qemu}/bin/qemu-system-riscv64" -readconfig "$CARGO_MANIFEST_DIR/../tools/qemu.cfg" -nographic -serial mon:stdio -serial pty -kernel "$@"
           '';
         };
       };
