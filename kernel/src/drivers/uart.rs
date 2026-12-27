@@ -16,8 +16,6 @@ pub(crate) struct Uart {
 }
 
 impl Uart {
-    /// # Safety
-    /// base must be a valid MMIO address for a UART device that is not shared
     pub const unsafe fn new(base: usize) -> Self {
         Self { base }
     }
