@@ -1,5 +1,8 @@
-use super::Read;
-use core::hint::spin_loop;
+use super::{Read, Write};
+use core::{
+    fmt::{Result, Write as CoreWrite},
+    hint::spin_loop,
+};
 
 // NS16550 UART register offsets and bitmasks
 const RBR: usize = 0;
@@ -29,12 +32,6 @@ impl Uart {
             spin_loop();
         }
     }
-
-    pub fn write_byte(&self, byte: u8) {
-        self.wait_for(LSR_THRE);
-        let thr = (self.base + THR) as *mut u8;
-        unsafe { thr.write_volatile(byte) }
-    }
 }
 
 impl Read for Uart {
@@ -57,10 +54,19 @@ impl Read for Uart {
     }
 }
 
-impl core::fmt::Write for &Uart {
-    fn write_str(&mut self, text: &str) -> core::fmt::Result {
+impl Write for &Uart {
+    fn write_byte(&mut self, byte: u8) -> Result {
+        self.wait_for(LSR_THRE);
+        let thr = (self.base + THR) as *mut u8;
+        unsafe { thr.write_volatile(byte) };
+        Ok(())
+    }
+}
+
+impl CoreWrite for &Uart {
+    fn write_str(&mut self, text: &str) -> Result {
         for byte in text.bytes() {
-            self.write_byte(byte);
+            self.write_byte(byte)?;
         }
         Ok(())
     }

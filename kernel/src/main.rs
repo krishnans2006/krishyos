@@ -7,7 +7,10 @@ mod drivers;
 mod panic;
 mod trap;
 
-use crate::devices::UART0;
+use crate::{
+    devices::UART0,
+    drivers::{Read, Write},
+};
 use core::fmt::Write as _;
 use riscv_peripheral::aclint::mswi::MSIP;
 
@@ -24,6 +27,17 @@ fn main(hart_id: usize) -> ! {
         // There's a nicer way to do this using hart numbers but whatever
         for address in [0x0200_0004, 0x0200_0008, 0x0200_000c] {
             unsafe { MSIP::new(address) }.pend();
+        }
+    }
+
+    if hart_id == 1 {
+        // Just for fun, a quick UART test
+        // Just relay input to output
+        let mut uart = &UART0;
+        let mut byte = [0];
+        loop {
+            uart.read(&mut byte);
+            let _ = uart.write_byte(byte[0]);
         }
     }
 

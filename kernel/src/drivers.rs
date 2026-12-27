@@ -1,6 +1,5 @@
 pub(crate) mod uart;
 
-#[allow(dead_code)]
 pub(crate) trait Read {
     // Read at most buf.len() bytes, block if necessary for the first byte
     // Could read zero bytes if input ends
@@ -9,6 +8,7 @@ pub(crate) trait Read {
 
     // Read until a newline, buffer is full, or input ends
     // Return the number of bytes read
+    #[allow(dead_code)]
     fn read_line(&self, buf: &mut [u8]) -> usize {
         let mut byte = [0];
 
@@ -21,4 +21,10 @@ pub(crate) trait Read {
 
         buf.len()
     }
+}
+
+pub(crate) trait Write: core::fmt::Write {
+    fn write_byte(&mut self, byte: u8) -> core::fmt::Result;
+
+    // write_str is provided by core::fmt::Write
 }
