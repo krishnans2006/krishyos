@@ -52,13 +52,6 @@ impl Uart {
 
         i
     }
-
-    pub fn write_line(&self, buf: &[u8]) {
-        for &byte in buf {
-            self.write_byte(byte);
-        }
-        self.write_byte(b'\n');
-    }
 }
 
 impl core::fmt::Write for &Uart {
