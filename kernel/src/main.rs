@@ -4,6 +4,7 @@
 mod asm;
 mod devices;
 mod drivers;
+mod locks;
 mod panic;
 mod trap;
 
