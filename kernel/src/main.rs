@@ -6,6 +6,7 @@ mod devices;
 mod drivers;
 mod locks;
 mod panic;
+mod plic;
 mod trap;
 
 use crate::{
