@@ -87,6 +87,23 @@ pub(crate) fn register_handler(source: PlicSource, handler: Handler, hart_id: us
     });
 }
 
+#[allow(dead_code)]
+pub(crate) fn unregister_handler(source: PlicSource, hart_id: usize) {
+    let source_id = source.number();
+    let enables = PLIC.ctx(Context::from_hart_id(hart_id)).enables();
+
+    HANDLERS.with(|handlers| {
+        let slot = &mut handlers[source_id];
+        if slot.is_none() {
+            return;
+        }
+
+        enables.disable(source);
+
+        *slot = None;
+    });
+}
+
 #[core_interrupt(Interrupt::SupervisorExternal)]
 fn external_interrupt_handler() {
     // Claim the interrupt
