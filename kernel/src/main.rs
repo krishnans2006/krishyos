@@ -2,6 +2,7 @@
 #![no_main]
 
 mod asm;
+mod boot;
 mod devices;
 mod drivers;
 mod locks;
@@ -14,25 +15,19 @@ use crate::{
     drivers::{Read, Write},
 };
 use core::fmt::Write as _;
-use riscv_peripheral::aclint::mswi::MSIP;
 
 #[riscv_rt::entry]
 fn main(hart_id: usize) -> ! {
+    // Only called here, and only for the current hart
+    unsafe { boot::init_hart(hart_id) };
+
     let _ = writeln!(&UART0, "Hart {hart_id} is up!");
 
     if hart_id == 0 {
-        let _ = writeln!(&UART0, "Hart {hart_id} is starting other harts...");
-
-        // We want to trigger a machine software interrupt on harts 1, 2, 3
-        // MSIP registers are located at 0x0200_0000 + 4 * hart_id
-        // These registers aren't CSRs (!), we can use the MSIP struct
-        // There's a nicer way to do this using hart numbers but whatever
-        for address in [0x0200_0004, 0x0200_0008, 0x0200_000c] {
-            unsafe { MSIP::new(address) }.pend();
-        }
+        boot::wake_harts();
     }
 
-    if hart_id == 1 {
+    if boot::my_hart().id == 1 {
         // Just for fun, a quick UART test
         // Just relay input to output
         let mut uart = &UART0;
