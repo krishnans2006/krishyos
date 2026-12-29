@@ -1,4 +1,8 @@
-use crate::{boot::my_hart, devices::PlicSource, locks::IsrSpinLock};
+use crate::{
+    boot::{Hart, my_hart},
+    devices::PlicSource,
+    locks::IsrSpinLock,
+};
 use riscv::{
     interrupt::{self, Interrupt, InterruptNumber},
     register::sie,
@@ -21,14 +25,13 @@ enum Context {
     Hart3 = 7,
 }
 
-impl Context {
-    fn from_hart_id(hart_id: usize) -> Self {
-        match hart_id {
-            0 => Self::Hart0,
-            1 => Self::Hart1,
-            2 => Self::Hart2,
-            3 => Self::Hart3,
-            _ => panic!("invalid hart ID {hart_id}"),
+impl From<Hart> for Context {
+    fn from(hart: Hart) -> Self {
+        match hart {
+            Hart::Hart0 => Self::Hart0,
+            Hart::Hart1 => Self::Hart1,
+            Hart::Hart2 => Self::Hart2,
+            Hart::Hart3 => Self::Hart3,
         }
     }
 }
@@ -48,10 +51,10 @@ type Handlers = IsrSpinLock<[Option<Handler>; PLIC_MAX_SOURCE + 1]>;
 
 static HANDLERS: Handlers = IsrSpinLock::new([None; PLIC_MAX_SOURCE + 1]);
 
-pub(crate) fn init_hart(hart_id: usize) {
+pub(crate) fn init_hart(hart: Hart) {
     // Set threshold for this hart to default (0)
     // This means all interrupts will be delivered
-    PLIC.ctx(Context::from_hart_id(hart_id)).threshold().reset();
+    PLIC.ctx(Context::from(hart)).threshold().reset();
 
     // Enable external interrupts for this hart
     // Other files will deal with timer and software interrupts
@@ -62,9 +65,9 @@ pub(crate) fn init_hart(hart_id: usize) {
 }
 
 #[allow(dead_code)]
-pub(crate) fn register_handler(source: PlicSource, handler: Handler, hart_id: usize) {
+pub(crate) fn register_handler(source: PlicSource, handler: Handler, hart: Hart) {
     let source_id = source.number();
-    let enables = PLIC.ctx(Context::from_hart_id(hart_id)).enables();
+    let enables = PLIC.ctx(Context::from(hart)).enables();
 
     HANDLERS.with(|handlers| {
         let slot = &mut handlers[source_id];
@@ -88,9 +91,9 @@ pub(crate) fn register_handler(source: PlicSource, handler: Handler, hart_id: us
 }
 
 #[allow(dead_code)]
-pub(crate) fn unregister_handler(source: PlicSource, hart_id: usize) {
+pub(crate) fn unregister_handler(source: PlicSource, hart: Hart) {
     let source_id = source.number();
-    let enables = PLIC.ctx(Context::from_hart_id(hart_id)).enables();
+    let enables = PLIC.ctx(Context::from(hart)).enables();
 
     HANDLERS.with(|handlers| {
         let slot = &mut handlers[source_id];
@@ -107,7 +110,7 @@ pub(crate) fn unregister_handler(source: PlicSource, hart_id: usize) {
 #[core_interrupt(Interrupt::SupervisorExternal)]
 fn external_interrupt_handler() {
     // Claim the interrupt
-    let claim_reg = PLIC.ctx(Context::from_hart_id(my_hart().id)).claim();
+    let claim_reg = PLIC.ctx(Context::from(my_hart())).claim();
 
     // Get the source
     let Some(source) = claim_reg.claim::<PlicSource>() else {
