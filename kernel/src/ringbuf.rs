@@ -1,14 +1,14 @@
-pub(crate) struct RingBuf<const N: usize> {
-    bytes: [u8; N],
+pub(crate) struct RingBuf<T, const N: usize> {
+    items: [Option<T>; N],
     head: usize,
     tail: usize,
 }
 
-impl<const N: usize> RingBuf<N> {
+impl<T, const N: usize> RingBuf<T, N> {
     pub(crate) const fn new() -> Self {
         assert!(N > 1);
         Self {
-            bytes: [0; N],
+            items: [const { None }; N],
             head: 0,
             tail: 0,
         }
@@ -22,32 +22,29 @@ impl<const N: usize> RingBuf<N> {
         (self.tail + 1) % N == self.head
     }
 
-    pub(crate) fn push(&mut self, byte: u8) -> bool {
+    /// Discard the item and return false when the buffer is full.
+    pub(crate) fn push(&mut self, item: T) -> bool {
         if self.is_full() {
             return false;
         }
 
-        self.bytes[self.tail] = byte;
+        self.items[self.tail] = Some(item);
         self.tail = (self.tail + 1) % N;
         true
     }
 
-    pub(crate) fn pop(&mut self) -> Option<u8> {
-        if self.is_empty() {
-            return None;
-        }
-
-        let byte = self.bytes[self.head];
+    pub(crate) fn pop(&mut self) -> Option<T> {
+        let item = self.items[self.head].take()?;
         self.head = (self.head + 1) % N;
-        Some(byte)
+        Some(item)
     }
 
-    pub(crate) fn read(&mut self, buf: &mut [u8]) -> usize {
+    pub(crate) fn read(&mut self, buf: &mut [T]) -> usize {
         for (i, slot) in buf.iter_mut().enumerate() {
-            let Some(byte) = self.pop() else {
+            let Some(item) = self.pop() else {
                 return i;
             };
-            *slot = byte;
+            *slot = item;
         }
         buf.len()
     }

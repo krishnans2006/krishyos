@@ -85,8 +85,8 @@ impl fmt::Write for BaseUart {
 
 struct UartState {
     uart: BaseUart,
-    rx: RingBuf<64>,
-    tx: RingBuf<64>,
+    rx: RingBuf<u8, 64>,
+    tx: RingBuf<u8, 64>,
 }
 
 impl UartState {
