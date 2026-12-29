@@ -21,10 +21,8 @@
 
 pub(crate) use spin::mutex::SpinMutex as SpinLock;
 
-#[allow(dead_code)]
 pub(crate) struct IsrSpinLock<T>(SpinLock<T>);
 
-#[allow(dead_code)]
 impl<T> IsrSpinLock<T> {
     pub(crate) const fn new(value: T) -> Self {
         Self(SpinLock::new(value))
@@ -37,6 +35,7 @@ impl<T> IsrSpinLock<T> {
         })
     }
 
+    #[expect(dead_code)]
     pub(crate) fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
         riscv::interrupt::free(|| {
             let mut guard = self.0.try_lock()?;

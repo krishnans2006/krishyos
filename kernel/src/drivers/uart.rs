@@ -11,7 +11,7 @@ const LSR_THRE: u8 = 1 << 5;
 
 pub(crate) struct Uart {
     base: usize,
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     plic_source: PlicSource, // To register an interrupt handler
 }
 

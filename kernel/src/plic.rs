@@ -64,7 +64,7 @@ pub(crate) fn init_hart(hart: Hart) {
     }
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 pub(crate) fn register_handler(source: PlicSource, handler: Handler, hart: Hart) {
     let source_id = source.number();
     let enables = PLIC.ctx(Context::from(hart)).enables();
@@ -90,7 +90,7 @@ pub(crate) fn register_handler(source: PlicSource, handler: Handler, hart: Hart)
     });
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 pub(crate) fn unregister_handler(source: PlicSource, hart: Hart) {
     let source_id = source.number();
     let enables = PLIC.ctx(Context::from(hart)).enables();

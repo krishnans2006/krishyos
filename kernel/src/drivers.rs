@@ -8,7 +8,7 @@ pub(crate) trait Read {
 
     // Read until a newline, buffer is full, or input ends
     // Return the number of bytes read
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     fn read_line(&self, buf: &mut [u8]) -> usize {
         let mut byte = [0];
 
