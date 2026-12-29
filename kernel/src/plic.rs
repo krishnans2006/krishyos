@@ -1,5 +1,8 @@
 use crate::{boot::my_hart, devices::PlicSource, locks::IsrSpinLock};
-use riscv::interrupt::{Interrupt, InterruptNumber};
+use riscv::{
+    interrupt::{self, Interrupt, InterruptNumber},
+    register::sie,
+};
 use riscv_rt::core_interrupt;
 
 riscv_peripheral::plic_codegen!(VirtPlic, base 0x0C00_0000);
@@ -49,6 +52,13 @@ pub(crate) fn init_hart(hart_id: usize) {
     // Set threshold for this hart to default (0)
     // This means all interrupts will be delivered
     PLIC.ctx(Context::from_hart_id(hart_id)).threshold().reset();
+
+    // Enable external interrupts for this hart
+    // Other files will deal with timer and software interrupts
+    unsafe {
+        sie::set_sext();
+        interrupt::enable();
+    }
 }
 
 #[allow(dead_code)]
@@ -84,9 +94,8 @@ fn external_interrupt_handler() {
 
     // Get the source
     let Some(source) = claim_reg.claim::<PlicSource>() else {
-        // No interrupt pending (source_id = 0)
+        // None if source_id = 0 (no interrupt pending...)
         // Maybe another hart claimed it first (if it's enabled on multiple harts)
-        // Or it's for some weird QEMU device that isn't defined/relevant
         return;
     };
     let source_id = source.number();
