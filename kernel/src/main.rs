@@ -33,7 +33,9 @@ fn main(hart_id: usize) -> ! {
         UART0.init(hart);
     }
 
-    let _ = writeln!(&UART0, "Hart {hart_id} is up!");
+    UART0.direct(|uart| {
+        let _ = writeln!(uart, "Hart {hart_id} is up!");
+    });
 
     if hart == Hart::Hart0 {
         hart::wake_others();
