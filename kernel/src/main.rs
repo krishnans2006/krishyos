@@ -20,6 +20,7 @@ use core::fmt::Write as _;
 fn main(hart_id: usize) -> ! {
     // Only called here, and only for the current hart
     unsafe { boot::init_hart(hart_id) };
+    plic::init_hart(hart_id);
 
     let _ = writeln!(&UART0, "Hart {hart_id} is up!");
 
