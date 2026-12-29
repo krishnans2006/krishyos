@@ -1,4 +1,5 @@
 use super::{Read, Write};
+use crate::devices::PlicSource;
 use core::{fmt, fmt::Result, hint::spin_loop};
 
 // NS16550 UART register offsets and bitmasks
@@ -10,11 +11,13 @@ const LSR_THRE: u8 = 1 << 5;
 
 pub(crate) struct Uart {
     base: usize,
+    #[allow(dead_code)]
+    plic_source: PlicSource, // To register an interrupt handler
 }
 
 impl Uart {
-    pub const unsafe fn new(base: usize) -> Self {
-        Self { base }
+    pub const unsafe fn new(base: usize, plic_source: PlicSource) -> Self {
+        Self { base, plic_source }
     }
 
     fn has_status(&self, lsr_mask: u8) -> bool {
