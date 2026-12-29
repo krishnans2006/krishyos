@@ -17,7 +17,7 @@ const HART_COUNT: usize = Hart::MAX_HART_ID_NUMBER + 1;
 const MSIP_BASE: usize = 0x0200_0000;
 
 #[repr(C)]
-pub(crate) struct HartEntry {
+pub(crate) struct HartState {
     pub(crate) hart: Hart,
     // If in U-mode, this is the kernel sp, otherwise it's None
     pub(crate) kernel_sp: Option<NonZeroUsize>,
@@ -25,10 +25,10 @@ pub(crate) struct HartEntry {
 
 // An octopus has many hearts
 // This is basically just a cputab
-static mut OCTOPUS: [MaybeUninit<HartEntry>; HART_COUNT] =
+static mut OCTOPUS: [MaybeUninit<HartState>; HART_COUNT] =
     [const { MaybeUninit::uninit() }; HART_COUNT];
 
-pub(crate) fn wake_harts() {
+pub(crate) fn wake_others() {
     let _ = writeln!(&UART0, "Hart 0 is starting other harts...");
 
     // We want to trigger a machine software interrupt on harts 1, 2, 3
@@ -41,13 +41,13 @@ pub(crate) fn wake_harts() {
 }
 
 // Only call once, from the same hart as hart (can't call on behalf of another hart)
-pub(crate) unsafe fn init_hart(hart: Hart) {
+pub(crate) unsafe fn init(hart: Hart) {
     unsafe {
         // Get raw pointer to the hart record
         let slot_ptr = &raw mut OCTOPUS[hart.number()];
 
         // Initialize the hart record
-        (*slot_ptr).write(HartEntry {
+        (*slot_ptr).write(HartState {
             hart,
             kernel_sp: None,
         });
@@ -60,12 +60,12 @@ pub(crate) unsafe fn init_hart(hart: Hart) {
     }
 }
 
-pub(crate) fn my_hart_entry() -> &'static HartEntry {
-    let entry = sscratch::read() as *const HartEntry;
+pub(crate) fn state() -> &'static HartState {
+    let state = sscratch::read() as *const HartState;
 
-    unsafe { entry.as_ref() }.expect("hart record not initialized")
+    unsafe { state.as_ref() }.expect("hart record not initialized")
 }
 
-pub(crate) fn my_hart() -> Hart {
-    my_hart_entry().hart
+pub(crate) fn me() -> Hart {
+    state().hart
 }

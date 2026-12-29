@@ -1,6 +1,6 @@
 use crate::{
-    boot::{Hart, my_hart},
     devices::PlicSource,
+    hart::{self, Hart},
     locks::IsrSpinLock,
 };
 use riscv::{
@@ -110,7 +110,7 @@ pub(crate) fn unregister_handler(source: PlicSource, hart: Hart) {
 #[core_interrupt(Interrupt::SupervisorExternal)]
 fn external_interrupt_handler() {
     // Claim the interrupt
-    let claim_reg = PLIC.ctx(Context::from(my_hart())).claim();
+    let claim_reg = PLIC.ctx(Context::from(hart::me())).claim();
 
     // Get the source
     let Some(source) = claim_reg.claim::<PlicSource>() else {
