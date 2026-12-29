@@ -8,6 +8,7 @@ mod hart;
 mod locks;
 mod panic;
 mod plic;
+mod ringbuf;
 mod trap;
 
 use crate::{
@@ -27,6 +28,10 @@ fn main(hart_id: usize) -> ! {
 
     // Interrupts are enabled past this point
     plic::init_hart(hart);
+
+    if hart == Hart::Hart0 {
+        UART0.init(hart);
+    }
 
     let _ = writeln!(&UART0, "Hart {hart_id} is up!");
 

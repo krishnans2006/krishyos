@@ -29,7 +29,9 @@ static mut OCTOPUS: [MaybeUninit<HartState>; HART_COUNT] =
     [const { MaybeUninit::uninit() }; HART_COUNT];
 
 pub(crate) fn wake_others() {
-    let _ = writeln!(&UART0, "Hart 0 is starting other harts...");
+    UART0.direct(|uart| {
+        let _ = writeln!(uart, "Hart 0 is starting other harts...");
+    });
 
     // We want to trigger a machine software interrupt on harts 1, 2, 3
     // MSIP registers are located at 0x0200_0000 + 4 * hart_id

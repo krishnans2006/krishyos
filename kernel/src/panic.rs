@@ -6,7 +6,9 @@ use riscv::interrupt;
 fn panic(info: &PanicInfo) -> ! {
     interrupt::disable();
 
-    let _ = writeln!(&UART0, "{info}");
+    UART0.direct(|uart| {
+        let _ = writeln!(uart, "{info}");
+    });
 
     loop {
         spin_loop();
