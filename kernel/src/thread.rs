@@ -1,6 +1,8 @@
 use crate::{debug::debug, hart, locks::SpinLock};
 use core::{hint::spin_loop, mem::MaybeUninit};
-use riscv::{HartIdNumber, interrupt};
+#[cfg(debug_assertions)]
+use riscv::HartIdNumber;
+use riscv::interrupt;
 
 const MAX_NUM_THREADS: usize = 16;
 const STACK_SIZE: usize = 4096;
