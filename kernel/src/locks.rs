@@ -19,6 +19,7 @@
 //     doesn't spin forever, and the thread with the lock can get back to
 //     running, finish its critical section, and release the lock
 
+use crate::thread::Condition;
 use spin::mutex::SpinMutex;
 
 pub(crate) struct SpinLock<T>(SpinMutex<T>);
@@ -53,5 +54,37 @@ impl<T> IsrSpinLock<T> {
     #[expect(dead_code)]
     pub(crate) fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
         riscv::interrupt::free(|| self.0.try_with(f))
+    }
+}
+
+pub(crate) struct SleepLock {
+    held: IsrSpinLock<bool>,
+    available: Condition<bool>,
+}
+
+impl SleepLock {
+    pub(crate) const fn new() -> Self {
+        Self {
+            held: IsrSpinLock::new(false),
+            available: Condition::new(|held| !*held),
+        }
+    }
+
+    // May yield until it gets the lock!
+    pub(crate) fn with<R>(&self, f: impl FnOnce() -> R) -> R {
+        self.available.with(&self.held, |held| *held = true);
+        let _guard = SleepLockGuard(self);
+        f()
+    }
+}
+
+struct SleepLockGuard<'a>(&'a SleepLock);
+
+impl Drop for SleepLockGuard<'_> {
+    fn drop(&mut self) {
+        self.0.held.with(|held| {
+            *held = false;
+            self.0.available.broadcast();
+        });
     }
 }
