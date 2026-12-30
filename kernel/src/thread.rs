@@ -1,6 +1,6 @@
-use crate::{hart, locks::SpinLock};
+use crate::{debug::debug, hart, locks::SpinLock};
 use core::{hint::spin_loop, mem::MaybeUninit};
-use riscv::interrupt;
+use riscv::{HartIdNumber, interrupt};
 
 const MAX_NUM_THREADS: usize = 16;
 const STACK_SIZE: usize = 4096;
@@ -112,6 +112,8 @@ pub(crate) fn spawn(entrypoint: fn()) -> Result<(), NoThreadSlots> {
 
 // Idle thread, periodically schedules threads when available
 pub(crate) unsafe fn idle() -> ! {
+    debug!("Hart {}: Entering idle thread", hart::me().number());
+
     let local_ptr = hart::threads();
 
     interrupt::disable();
@@ -158,11 +160,15 @@ pub(crate) unsafe fn idle() -> ! {
         // If we found a thread to run, switch to it
         // Otherwise, just spin for a bit and check again
         if let Some(slot) = next {
+            debug!("Hart {}: Switching to thread {slot}", hart::me().number());
+
             unsafe {
                 let from = &raw mut (*local_ptr).idle;
                 let to = &raw const THREADS[slot].context;
                 swtch(from, to);
             }
+
+            debug!("Hart {}: Returned to idle thread", hart::me().number());
         } else {
             unsafe { interrupt::enable() }
 

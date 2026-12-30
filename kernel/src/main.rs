@@ -2,6 +2,7 @@
 #![no_main]
 
 mod asm;
+mod debug;
 mod devices;
 mod drivers;
 mod hart;
@@ -13,7 +14,7 @@ mod thread;
 mod trap;
 
 use crate::{
-    devices::UART0,
+    devices::{UART0, UART1},
     drivers::{Read, Write},
     hart::Hart,
 };
@@ -32,6 +33,7 @@ fn main(hart_id: usize) -> ! {
 
     if hart == Hart::Hart0 {
         UART0.init(hart);
+        UART1.init(hart);
     }
 
     UART0.direct(|uart| {

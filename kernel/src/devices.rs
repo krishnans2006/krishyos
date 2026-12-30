@@ -27,3 +27,4 @@ pub(crate) enum PlicSource {
 }
 
 pub(crate) static UART0: Uart = unsafe { Uart::new(0x1000_0000, PlicSource::Uart0) };
+pub(crate) static UART1: Uart = unsafe { Uart::new(0x1000_0100, PlicSource::Uart1) };
