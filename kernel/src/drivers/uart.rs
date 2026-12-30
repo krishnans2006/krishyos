@@ -101,6 +101,7 @@ impl UartState {
 pub(crate) struct Uart {
     state: IsrSpinLock<UartState>,
     rx_ready: Condition<UartState>,
+    tx_ready: Condition<UartState>,
     plic_source: PlicSource,
 }
 
@@ -113,6 +114,7 @@ impl Uart {
                 tx: RingBuf::new(),
             }),
             rx_ready: Condition::new(|state| !state.rx.is_empty()),
+            tx_ready: Condition::new(|state| !state.tx.is_full()),
             plic_source,
         }
     }
@@ -137,6 +139,7 @@ impl Uart {
             state.uart.write_register(IER, 0);
 
             // Use polling to flush the tx buffer
+            let was_full = state.tx.is_full();
             while let Some(byte) = state.tx.pop() {
                 state.uart.write_polled(byte);
             }
@@ -146,6 +149,9 @@ impl Uart {
 
             // Restore the UART interrupt state (but tx is empty now)
             state.uart.write_register(IER, ier_old & !IER_TX);
+            if was_full {
+                self.tx_ready.broadcast();
+            }
 
             result
         })
@@ -168,10 +174,12 @@ impl InterruptHandler for Uart {
 
             // Try to write to the UART
             if status & LSR_THRE != 0 {
-                let next_byte = state.tx.pop();
-
-                if let Some(byte) = next_byte {
+                let was_full = state.tx.is_full();
+                if let Some(byte) = state.tx.pop() {
                     state.uart.write_register(THR, byte);
+                    if was_full {
+                        self.tx_ready.broadcast();
+                    }
                 }
             }
 
@@ -196,24 +204,11 @@ impl Read for Uart {
 
 impl Write for &Uart {
     fn write_byte(&mut self, byte: u8) -> Result {
-        loop {
-            // Try to add the byte to tx buffer
-            let queued = self.state.with(|state| {
-                if state.tx.push(byte) {
-                    state.update_interrupts();
-                    true
-                } else {
-                    false
-                }
-            });
-
-            // Did it!
-            if queued {
-                return Ok(());
-            }
-
-            spin_loop();
-        }
+        self.tx_ready.with(&self.state, |state| {
+            state.tx.push(byte);
+            state.update_interrupts();
+        });
+        Ok(())
     }
 }
 
