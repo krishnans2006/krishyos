@@ -1,4 +1,4 @@
-use crate::devices::UART0;
+use crate::{devices::UART0, thread::HartThreads};
 use core::{fmt::Write, mem::MaybeUninit, num::NonZeroUsize};
 use riscv::{HartIdNumber, register::sscratch};
 use riscv_peripheral::aclint::mswi::MSIP;
@@ -21,6 +21,7 @@ pub(crate) struct HartState {
     pub(crate) hart: Hart,
     // If in U-mode, this is the kernel sp, otherwise it's None
     pub(crate) kernel_sp: Option<NonZeroUsize>,
+    threads: HartThreads,
 }
 
 // An octopus has many hearts
@@ -52,6 +53,7 @@ pub(crate) unsafe fn init(hart: Hart) {
         (*slot_ptr).write(HartState {
             hart,
             kernel_sp: None,
+            threads: HartThreads::new(),
         });
 
         // This is the first and only time we write to sscratch
@@ -62,12 +64,16 @@ pub(crate) unsafe fn init(hart: Hart) {
     }
 }
 
-pub(crate) fn state() -> &'static HartState {
-    let state = sscratch::read() as *const HartState;
+fn state() -> *mut HartState {
+    let state = sscratch::read() as *mut HartState;
+    assert!(!state.is_null(), "hart record not initialized");
+    state
+}
 
-    unsafe { state.as_ref() }.expect("hart record not initialized")
+pub(crate) fn threads() -> *mut HartThreads {
+    unsafe { &raw mut (*state()).threads }
 }
 
 pub(crate) fn me() -> Hart {
-    state().hart
+    unsafe { (*state()).hart }
 }

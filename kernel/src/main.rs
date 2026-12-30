@@ -9,6 +9,7 @@ mod locks;
 mod panic;
 mod plic;
 mod ringbuf;
+mod thread;
 mod trap;
 
 use crate::{
@@ -39,20 +40,19 @@ fn main(hart_id: usize) -> ! {
 
     if hart == Hart::Hart0 {
         hart::wake_others();
+
+        thread::spawn(|| {
+            let mut uart = &UART0;
+            let mut byte = [0];
+            loop {
+                uart.read(&mut byte);
+                let _ = uart.write_byte(byte[0]);
+                thread::yield_now();
+            }
+        })
+        .expect("no thread slot for UART echo");
     }
 
-    if hart::me() == Hart::Hart1 {
-        // Just for fun, a quick UART test
-        // Just relay input to output
-        let mut uart = &UART0;
-        let mut byte = [0];
-        loop {
-            uart.read(&mut byte);
-            let _ = uart.write_byte(byte[0]);
-        }
-    }
-
-    loop {
-        riscv::asm::wfi();
-    }
+    // Idle thread for this hart
+    unsafe { thread::idle() }
 }
