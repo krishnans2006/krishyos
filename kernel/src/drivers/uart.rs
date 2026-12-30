@@ -5,6 +5,7 @@ use crate::{
     locks::IsrSpinLock,
     plic::{self, InterruptHandler},
     ringbuf::RingBuf,
+    thread::Condition,
 };
 use core::{fmt, fmt::Result, hint::spin_loop};
 
@@ -99,6 +100,7 @@ impl UartState {
 
 pub(crate) struct Uart {
     state: IsrSpinLock<UartState>,
+    rx_ready: Condition<UartState>,
     plic_source: PlicSource,
 }
 
@@ -110,6 +112,7 @@ impl Uart {
                 rx: RingBuf::new(),
                 tx: RingBuf::new(),
             }),
+            rx_ready: Condition::new(|state| !state.rx.is_empty()),
             plic_source,
         }
     }
@@ -156,7 +159,11 @@ impl InterruptHandler for Uart {
 
             // Try to read from the UART
             if status & LSR_DR != 0 && !state.rx.is_full() {
+                let was_empty = state.rx.is_empty();
                 state.rx.push(state.uart.read_register(RBR));
+                if was_empty {
+                    self.rx_ready.broadcast();
+                }
             }
 
             // Try to write to the UART
@@ -179,24 +186,11 @@ impl Read for Uart {
             return 0;
         }
 
-        loop {
-            // Try to read from rx buffer
-            let read = self.state.with(|state| {
-                let read = state.rx.read(buf);
-                if read != 0 {
-                    state.update_interrupts();
-                }
-                read
-            });
-
-            // We read at least one byte, so we're good
-            if read != 0 {
-                return read;
-            }
-
-            // Wait for an interrupt (only way the situation changes)
-            spin_loop();
-        }
+        self.rx_ready.with(&self.state, |state| {
+            let read = state.rx.read(buf);
+            state.update_interrupts();
+            read
+        })
     }
 }
 

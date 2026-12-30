@@ -1,4 +1,4 @@
-use crate::{debug::debug, hart, locks::SpinLock};
+use crate::{debug::debug, hart, locks::IsrSpinLock};
 use core::{hint::spin_loop, mem::MaybeUninit};
 #[cfg(debug_assertions)]
 use riscv::HartIdNumber;
@@ -31,6 +31,8 @@ enum State {
     Free,
     Ready(fn()),
     Running(fn()),
+    Parking { entrypoint: fn(), notified: bool }, // Waiting on a condition (before handoff to idle)
+    Waiting(fn()),                                // Waiting on a condition (after handoff to idle)
 }
 
 struct Thread {
@@ -40,6 +42,7 @@ struct Thread {
 }
 
 // Only access using the scheduler (lock)
+// A running thread's stack and context is "owned" by the hart it's running on
 static mut THREADS: [Thread; MAX_NUM_THREADS] = [const {
     Thread {
         state: State::Free,
@@ -51,7 +54,9 @@ static mut THREADS: [Thread; MAX_NUM_THREADS] = [const {
 }; MAX_NUM_THREADS];
 
 // Index to start searching for the next thread to run (round robin)
-static SCHEDULER: SpinLock<usize> = SpinLock::new(0);
+// The lock also needs to be held for any operation that modifies THREADS
+// (interrupt handlers take this lock to wake condition waiters)
+static SCHEDULER: IsrSpinLock<usize> = IsrSpinLock::new(0);
 
 pub(crate) struct HartThreads {
     idle: Context,
@@ -126,13 +131,33 @@ pub(crate) unsafe fn idle() -> ! {
 
             // Did we just return from a thread?
             if let Some(slot) = local.current.take() {
-                let State::Running(entrypoint) = THREADS[slot].state else {
-                    unreachable!("current thread is not running");
-                };
-                THREADS[slot].state = if local.exiting {
-                    State::Free
-                } else {
-                    State::Ready(entrypoint)
+                THREADS[slot].state = match THREADS[slot].state {
+                    // The last thread is either:
+                    // - Yielding (Running -> Ready)
+                    // - Exiting (Running -> Free)
+                    // - Parking
+                    //   - If the condition broadcasted between the thread yielding
+                    //     and now, then the thread is ready (Parking -> Ready)
+                    //   - If the condition hasn't been broadcasted yet, then
+                    //     the thread is still waiting (Parking -> Waiting)
+                    State::Running(entrypoint) => {
+                        if local.exiting {
+                            State::Free
+                        } else {
+                            State::Ready(entrypoint)
+                        }
+                    }
+                    State::Parking {
+                        entrypoint,
+                        notified,
+                    } => {
+                        if notified {
+                            State::Ready(entrypoint)
+                        } else {
+                            State::Waiting(entrypoint)
+                        }
+                    }
+                    _ => unreachable!("outgoing thread is not running or parking"),
                 };
                 local.exiting = false;
             }
@@ -225,6 +250,109 @@ extern "C" fn start() -> ! {
     suspend(true);
 
     unreachable!("exited thread resumed");
+}
+
+// A condition over a variable (T)
+// Normally, there's an IsrSpinLock<T> protecting the variable, which
+// we acquire while checking the condition (passed in as `state`)
+pub(crate) struct Condition<T> {
+    is_ready: fn(&T) -> bool,
+    waiters: IsrSpinLock<[bool; MAX_NUM_THREADS]>,
+}
+
+impl<T> Condition<T> {
+    // Create a condition over a variable and specify when the condition is satisfied
+    pub(crate) const fn new(is_ready: fn(&T) -> bool) -> Self {
+        Self {
+            is_ready,
+            waiters: IsrSpinLock::new([false; MAX_NUM_THREADS]),
+        }
+    }
+
+    // Run f() under state.with() once the condition is satisfied
+    // Call with interrupts enabled and no spinlocks held
+    // This may yield to a different thread!
+    pub(crate) fn with<R>(&self, state: &IsrSpinLock<T>, f: impl FnOnce(&mut T) -> R) -> R {
+        // Use an option with .take() to ensure f() is only called once
+        let mut f = Some(f);
+
+        loop {
+            // Attempt to run f()
+            let result = state.with(|state| {
+                // Check if the condition is satisfied
+                if (self.is_ready)(state) {
+                    // It is, so run the closure and return the result
+                    let f = f.take().expect("condition closure already called");
+                    return Some(f(state));
+                }
+
+                // Condition isn't satisfied, so park this thread and yield to another thread
+                let slot = unsafe { (*hart::threads()).current }.expect("no running thread");
+
+                // Lock order is data, waiters, scheduler
+                // Always use this order to prevent deadlock
+                self.waiters.with(|waiters| {
+                    SCHEDULER.with(|_| unsafe {
+                        let State::Running(entrypoint) = THREADS[slot].state else {
+                            unreachable!("waiting thread is not running");
+                        };
+
+                        waiters[slot] = true;
+                        THREADS[slot].state = State::Parking {
+                            entrypoint,
+                            notified: false,
+                        };
+                    });
+                });
+                None
+            });
+
+            // All locks are released at this point
+
+            // We ran f() successfully, return the result
+            if let Some(result) = result {
+                return result;
+            }
+
+            // Condition wasn't satisfied, and we are now parked
+            // Yield to another thread and wait to be woken up
+            // The idle thread finishes the job and moves us to State::Waiting
+            yield_now();
+        }
+    }
+
+    pub(crate) fn broadcast(&self) {
+        self.waiters.with(|waiters| {
+            // Nobody is waiting for this condition
+            if !waiters.contains(&true) {
+                return;
+            }
+
+            SCHEDULER.with(|_| unsafe {
+                for (slot, waiting) in waiters.iter_mut().enumerate() {
+                    if !*waiting {
+                        continue;
+                    }
+
+                    THREADS[slot].state = match THREADS[slot].state {
+                        // The thread we need to wake up hasn't finished parking yet
+                        // In other words, we got the scheduler lock after the thread parked itself
+                        // but before the idle thread got the lock to move it to State::Waiting
+                        // So, mark it as notified (idle thread reads this and marks it ready)
+                        State::Parking { entrypoint, .. } => State::Parking {
+                            entrypoint,
+                            notified: true,
+                        },
+                        State::Waiting(entrypoint) => State::Ready(entrypoint),
+                        _ => unreachable!("condition waiter is not parking or waiting"),
+                    };
+
+                    // We woke up the thread so it's no longer waiting
+                    *waiting = false;
+                }
+            });
+        });
+    }
 }
 
 unsafe extern "C" {

@@ -47,7 +47,6 @@ fn main(hart_id: usize) -> ! {
             loop {
                 uart.read(&mut byte);
                 let _ = uart.write_byte(byte[0]);
-                thread::yield_now();
             }
         })
         .expect("no thread slot for UART echo");
