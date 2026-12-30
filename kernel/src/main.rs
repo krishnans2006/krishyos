@@ -14,11 +14,11 @@ mod thread;
 mod trap;
 
 use crate::{
+    debug::debug,
     devices::{UART0, UART1},
     drivers::{Read, Write},
     hart::Hart,
 };
-use core::fmt::Write as _;
 use riscv::HartIdNumber;
 
 #[riscv_rt::entry]
@@ -36,9 +36,7 @@ fn main(hart_id: usize) -> ! {
         UART1.init(hart);
     }
 
-    UART0.direct(|uart| {
-        let _ = writeln!(uart, "Hart {hart_id} is up!");
-    });
+    debug!("Hart {hart_id}: Is up!");
 
     if hart == Hart::Hart0 {
         hart::wake_others();

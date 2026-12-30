@@ -1,5 +1,5 @@
-use crate::{devices::UART0, thread::HartThreads};
-use core::{fmt::Write, mem::MaybeUninit, num::NonZeroUsize};
+use crate::{debug::debug, thread::HartThreads};
+use core::{mem::MaybeUninit, num::NonZeroUsize};
 use riscv::{HartIdNumber, register::sscratch};
 use riscv_peripheral::aclint::mswi::MSIP;
 
@@ -30,9 +30,7 @@ static mut OCTOPUS: [MaybeUninit<HartState>; HART_COUNT] =
     [const { MaybeUninit::uninit() }; HART_COUNT];
 
 pub(crate) fn wake_others() {
-    UART0.direct(|uart| {
-        let _ = writeln!(uart, "Hart 0 is starting other harts...");
-    });
+    debug!("Hart 0: Is starting other harts...");
 
     // We want to trigger a machine software interrupt on harts 1, 2, 3
     // MSIP registers are located at 0x0200_0000 + 4 * hart_id
