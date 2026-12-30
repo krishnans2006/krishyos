@@ -19,7 +19,25 @@
 //     doesn't spin forever, and the thread with the lock can get back to
 //     running, finish its critical section, and release the lock
 
-pub(crate) use spin::mutex::SpinMutex as SpinLock;
+use spin::mutex::SpinMutex;
+
+pub(crate) struct SpinLock<T>(SpinMutex<T>);
+
+impl<T> SpinLock<T> {
+    pub(crate) const fn new(value: T) -> Self {
+        Self(SpinMutex::new(value))
+    }
+
+    pub(crate) fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut guard = self.0.lock();
+        f(&mut guard)
+    }
+
+    pub(crate) fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+        let mut guard = self.0.try_lock()?;
+        Some(f(&mut guard))
+    }
+}
 
 pub(crate) struct IsrSpinLock<T>(SpinLock<T>);
 
@@ -29,17 +47,11 @@ impl<T> IsrSpinLock<T> {
     }
 
     pub(crate) fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        riscv::interrupt::free(|| {
-            let mut guard = self.0.lock();
-            f(&mut *guard)
-        })
+        riscv::interrupt::free(|| self.0.with(f))
     }
 
     #[expect(dead_code)]
     pub(crate) fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
-        riscv::interrupt::free(|| {
-            let mut guard = self.0.try_lock()?;
-            Some(f(&mut *guard))
-        })
+        riscv::interrupt::free(|| self.0.try_with(f))
     }
 }

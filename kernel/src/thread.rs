@@ -74,42 +74,42 @@ pub(crate) struct NoThreadSlots;
 
 // Run the given function in a new thread eventually
 pub(crate) fn spawn(entrypoint: fn()) -> Result<(), NoThreadSlots> {
-    let _scheduler = SCHEDULER.lock();
+    SCHEDULER.with(|_| {
+        // Raw pointer to the thread array so we don't borrow the whole thing
+        // (other harts need to access the stacks of their own threads)
+        let threads_ptr = (&raw mut THREADS).cast::<Thread>();
 
-    // Raw pointer to the thread array so we don't borrow the whole thing
-    // (other harts need to access the stacks of their own threads)
-    let threads_ptr = (&raw mut THREADS).cast::<Thread>();
+        for slot in 0..MAX_NUM_THREADS {
+            unsafe {
+                let thread = threads_ptr.add(slot);
+                let State::Free = (*thread).state else {
+                    continue;
+                };
 
-    for slot in 0..MAX_NUM_THREADS {
-        unsafe {
-            let thread = threads_ptr.add(slot);
-            let State::Free = (*thread).state else {
-                continue;
-            };
+                // We found a free slot
 
-            // We found a free slot
+                // The entrypoint is always thread::start which calls the actual entrypoint
+                // Cast function to void* to usize (avoids warning)
+                let ra = start as *const () as usize;
 
-            // The entrypoint is always thread::start which calls the actual entrypoint
-            // Cast function to void* to usize (avoids warning)
-            let ra = start as *const () as usize;
+                // Stack grows towards lower addresses
+                // So jump from the top of the stack by a full stack size
+                // This is now just past the end of the stack memory region
+                let sp = (&raw mut (*thread).stack).add(1) as usize;
 
-            // Stack grows towards lower addresses
-            // So jump from the top of the stack by a full stack size
-            // This is now just past the end of the stack memory region
-            let sp = (&raw mut (*thread).stack).add(1) as usize;
+                (*thread).context = Context {
+                    ra,
+                    sp,
+                    ..Context::EMPTY
+                };
+                (*thread).state = State::Ready(entrypoint); // Actual entrypoint is saved here
+            }
 
-            (*thread).context = Context {
-                ra,
-                sp,
-                ..Context::EMPTY
-            };
-            (*thread).state = State::Ready(entrypoint); // Actual entrypoint is saved here
+            return Ok(());
         }
 
-        return Ok(());
-    }
-
-    Err(NoThreadSlots)
+        Err(NoThreadSlots)
+    })
 }
 
 // Idle thread, periodically schedules threads when available
@@ -121,43 +121,36 @@ pub(crate) unsafe fn idle() -> ! {
     interrupt::disable();
 
     loop {
-        // This entire block is basically an IsrSpinLock (interrupts disabled + scheduler lock)
-        // - Close the last thread (if we just returned from a thread)
-        // - Run the "scheduler" to find the next thread to run
-        let next = {
-            let mut cursor = SCHEDULER.lock();
+        let next = SCHEDULER.with(|cursor| unsafe {
+            let local = &mut *local_ptr;
 
-            unsafe {
-                let local = &mut *local_ptr;
-
-                // Did we just return from a thread?
-                if let Some(slot) = local.current.take() {
-                    let State::Running(entrypoint) = THREADS[slot].state else {
-                        unreachable!("current thread is not running");
-                    };
-                    THREADS[slot].state = if local.exiting {
-                        State::Free
-                    } else {
-                        State::Ready(entrypoint)
-                    };
-                    local.exiting = false;
-                }
-
-                // The "scheduler" picks the next thread
-                for offset in 0..MAX_NUM_THREADS {
-                    let slot = (*cursor + offset) % MAX_NUM_THREADS;
-                    if let State::Ready(entrypoint) = THREADS[slot].state {
-                        THREADS[slot].state = State::Running(entrypoint);
-                        *cursor = (slot + 1) % MAX_NUM_THREADS;
-                        local.current = Some(slot);
-                        break;
-                    }
-                }
-
-                // Return the next thread to run if we found one
-                local.current
+            // Did we just return from a thread?
+            if let Some(slot) = local.current.take() {
+                let State::Running(entrypoint) = THREADS[slot].state else {
+                    unreachable!("current thread is not running");
+                };
+                THREADS[slot].state = if local.exiting {
+                    State::Free
+                } else {
+                    State::Ready(entrypoint)
+                };
+                local.exiting = false;
             }
-        };
+
+            // The "scheduler" picks the next thread
+            for offset in 0..MAX_NUM_THREADS {
+                let slot = (*cursor + offset) % MAX_NUM_THREADS;
+                if let State::Ready(entrypoint) = THREADS[slot].state {
+                    THREADS[slot].state = State::Running(entrypoint);
+                    *cursor = (slot + 1) % MAX_NUM_THREADS;
+                    local.current = Some(slot);
+                    break;
+                }
+            }
+
+            // Return the next thread to run if we found one
+            local.current
+        });
 
         // If we found a thread to run, switch to it
         // Otherwise, just spin for a bit and check again
@@ -214,16 +207,12 @@ extern "C" fn start() -> ! {
     // Use this to get the actual entrypoint from the thread record
     let slot = unsafe { (*hart::threads()).current }.expect("no running thread");
 
-    let entrypoint = {
-        let _scheduler = SCHEDULER.lock();
-
-        unsafe {
-            let State::Running(entrypoint) = THREADS[slot].state else {
-                unreachable!("current thread is not running");
-            };
-            entrypoint
-        }
-    };
+    let entrypoint = SCHEDULER.with(|_| unsafe {
+        let State::Running(entrypoint) = THREADS[slot].state else {
+            unreachable!("current thread is not running");
+        };
+        entrypoint
+    });
 
     // Enable interrupts (they were disabled when we switched to this thread)
     unsafe { interrupt::enable() }
