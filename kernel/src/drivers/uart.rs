@@ -2,7 +2,7 @@ use super::{Read, Write};
 use crate::{
     devices::PlicSource,
     hart::Hart,
-    locks::IsrSpinLock,
+    locks::{IsrSpinLock, SleepLock},
     plic::{self, InterruptHandler},
     ringbuf::RingBuf,
     thread::Condition,
@@ -100,6 +100,8 @@ impl UartState {
 
 pub(crate) struct Uart {
     state: IsrSpinLock<UartState>,
+    read_lock: SleepLock,
+    write_lock: SleepLock,
     rx_ready: Condition<UartState>,
     tx_ready: Condition<UartState>,
     plic_source: PlicSource,
@@ -113,6 +115,8 @@ impl Uart {
                 rx: RingBuf::new(),
                 tx: RingBuf::new(),
             }),
+            read_lock: SleepLock::new(),
+            write_lock: SleepLock::new(),
             rx_ready: Condition::new(|state| !state.rx.is_empty()),
             tx_ready: Condition::new(|state| !state.tx.is_full()),
             plic_source,
@@ -156,6 +160,17 @@ impl Uart {
             result
         })
     }
+
+    // Run the closure with the read lock held
+    // A custom reader is used, which implements Read without re-acquiring the lock
+    pub(crate) fn with_reader<R>(&self, f: impl FnOnce(&dyn Read) -> R) -> R {
+        self.read_lock.with(|| f(&UartReader(self)))
+    }
+
+    // Similarly, run the closure with the write lock held
+    pub(crate) fn with_writer<R>(&self, f: impl FnOnce(&mut dyn Write) -> R) -> R {
+        self.write_lock.with(|| f(&mut UartWriter(self)))
+    }
 }
 
 impl InterruptHandler for Uart {
@@ -194,7 +209,27 @@ impl Read for Uart {
             return 0;
         }
 
-        self.rx_ready.with(&self.state, |state| {
+        self.with_reader(|reader| reader.read(buf))
+    }
+
+    fn read_line(&self, buf: &mut [u8]) -> usize {
+        if buf.is_empty() {
+            return 0;
+        }
+
+        self.with_reader(|reader| reader.read_line(buf))
+    }
+}
+
+struct UartReader<'a>(&'a Uart);
+
+impl Read for UartReader<'_> {
+    fn read(&self, buf: &mut [u8]) -> usize {
+        if buf.is_empty() {
+            return 0;
+        }
+
+        self.0.rx_ready.with(&self.0.state, |state| {
             let read = state.rx.read(buf);
             state.update_interrupts();
             read
@@ -204,7 +239,29 @@ impl Read for Uart {
 
 impl Write for &Uart {
     fn write_byte(&mut self, byte: u8) -> Result {
-        self.tx_ready.with(&self.state, |state| {
+        self.with_writer(|writer| writer.write_byte(byte))
+    }
+}
+
+impl fmt::Write for &Uart {
+    fn write_str(&mut self, text: &str) -> Result {
+        if text.is_empty() {
+            return Ok(());
+        }
+
+        self.with_writer(|writer| writer.write_str(text))
+    }
+
+    fn write_fmt(&mut self, args: fmt::Arguments<'_>) -> Result {
+        self.with_writer(|writer| writer.write_fmt(args))
+    }
+}
+
+struct UartWriter<'a>(&'a Uart);
+
+impl Write for UartWriter<'_> {
+    fn write_byte(&mut self, byte: u8) -> Result {
+        self.0.tx_ready.with(&self.0.state, |state| {
             state.tx.push(byte);
             state.update_interrupts();
         });
@@ -212,7 +269,7 @@ impl Write for &Uart {
     }
 }
 
-impl fmt::Write for &Uart {
+impl fmt::Write for UartWriter<'_> {
     fn write_str(&mut self, text: &str) -> Result {
         for byte in text.bytes() {
             self.write_byte(byte)?;
