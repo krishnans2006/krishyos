@@ -56,7 +56,7 @@ static mut THREADS: [Thread; MAX_NUM_THREADS] = [const {
 // Index to start searching for the next thread to run (round robin)
 // The lock also needs to be held for any operation that modifies THREADS
 // (interrupt handlers take this lock to wake condition waiters)
-static SCHEDULER: IsrSpinLock<usize> = IsrSpinLock::new(0);
+pub(crate) static SCHEDULER: IsrSpinLock<usize> = IsrSpinLock::new(0);
 
 pub(crate) struct HartThreads {
     idle: Context,

@@ -75,6 +75,13 @@ impl<T> SpinLock<T> {
         }
     }
 
+    // Only use this if you know what you're doing!
+    // Do not access the lock after calling this!
+    pub(crate) unsafe fn force_unlock(&self) {
+        // Use Ordering::Release so the next acquire gets all the writes from the .with()
+        self.owner.store(UNLOCKED, Ordering::Release);
+    }
+
     fn try_lock(&self, owner: u32) -> Option<SpinLockGuard<'_, T>> {
         // Using Ordering::Acquire here makes sure that we get the latest value of
         // self.value, since Ordering::Release was used when the lock was released
@@ -96,8 +103,7 @@ impl<T> SpinLockGuard<'_, T> {
 
 impl<T> Drop for SpinLockGuard<'_, T> {
     fn drop(&mut self) {
-        // Use Ordering::Release so the next acquire gets all the writes from the .with()
-        self.0.owner.store(UNLOCKED, Ordering::Release);
+        unsafe { self.0.force_unlock() };
     }
 }
 
@@ -119,6 +125,12 @@ impl<T> IsrSpinLock<T> {
 
     pub(crate) fn owner(&self) -> Option<hart::Hart> {
         self.0.owner()
+    }
+
+    // Only use this if you know what you're doing!
+    // Do not access the lock after calling this!
+    pub(crate) unsafe fn force_unlock(&self) {
+        unsafe { self.0.force_unlock() };
     }
 }
 
