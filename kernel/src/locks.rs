@@ -19,24 +19,85 @@
 //     doesn't spin forever, and the thread with the lock can get back to
 //     running, finish its critical section, and release the lock
 
-use crate::thread::Condition;
-use spin::mutex::SpinMutex;
+use crate::{hart, thread::Condition};
+use core::{
+    cell::UnsafeCell,
+    hint::spin_loop,
+    sync::atomic::{AtomicU32, Ordering},
+};
+use riscv::HartIdNumber;
 
-pub(crate) struct SpinLock<T>(SpinMutex<T>);
+const UNLOCKED: u32 = 0;
+const UNKNOWN_OWNER: u32 = u32::MAX;
+
+fn current_owner() -> u32 {
+    hart::try_me().map_or(UNKNOWN_OWNER, |hart| (hart.number() as u32) + 1)
+}
+
+pub(crate) struct SpinLock<T> {
+    owner: AtomicU32,
+    value: UnsafeCell<T>,
+}
+
+unsafe impl<T: Send> Sync for SpinLock<T> {}
 
 impl<T> SpinLock<T> {
     pub(crate) const fn new(value: T) -> Self {
-        Self(SpinMutex::new(value))
+        Self {
+            owner: AtomicU32::new(UNLOCKED),
+            value: UnsafeCell::new(value),
+        }
     }
 
     pub(crate) fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        let mut guard = self.0.lock();
-        f(&mut guard)
+        let owner = current_owner();
+        loop {
+            if let Some(guard) = self.try_lock(owner) {
+                return guard.with(f);
+            }
+            while self.owner.load(Ordering::Relaxed) != UNLOCKED {
+                spin_loop();
+            }
+        }
     }
 
     pub(crate) fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
-        let mut guard = self.0.try_lock()?;
-        Some(f(&mut guard))
+        Some(self.try_lock(current_owner())?.with(f))
+    }
+
+    pub(crate) fn owner(&self) -> Option<hart::Hart> {
+        // Get the owner hart
+        // This is useful for panic, which permanently stalls the hart that panicked
+        // so if we panicked while holding the lock, we can tell and bypass it
+        match self.owner.load(Ordering::Relaxed) {
+            UNLOCKED | UNKNOWN_OWNER => None,
+            owner => hart::Hart::from_number((owner - 1) as usize).ok(),
+        }
+    }
+
+    fn try_lock(&self, owner: u32) -> Option<SpinLockGuard<'_, T>> {
+        // Using Ordering::Acquire here makes sure that we get the latest value of
+        // self.value, since Ordering::Release was used when the lock was released
+        self.owner
+            .compare_exchange(UNLOCKED, owner, Ordering::Acquire, Ordering::Relaxed)
+            .ok()?;
+        Some(SpinLockGuard(self))
+    }
+}
+
+struct SpinLockGuard<'a, T>(&'a SpinLock<T>);
+
+impl<T> SpinLockGuard<'_, T> {
+    fn with<R>(self, f: impl FnOnce(&mut T) -> R) -> R {
+        // The guard exclusively owns the lock
+        f(unsafe { &mut *self.0.value.get() })
+    }
+}
+
+impl<T> Drop for SpinLockGuard<'_, T> {
+    fn drop(&mut self) {
+        // Use Ordering::Release so the next acquire gets all the writes from the .with()
+        self.0.owner.store(UNLOCKED, Ordering::Release);
     }
 }
 
@@ -54,6 +115,10 @@ impl<T> IsrSpinLock<T> {
     #[expect(dead_code)]
     pub(crate) fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
         riscv::interrupt::free(|| self.0.try_with(f))
+    }
+
+    pub(crate) fn owner(&self) -> Option<hart::Hart> {
+        self.0.owner()
     }
 }
 

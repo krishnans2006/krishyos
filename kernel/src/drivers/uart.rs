@@ -84,21 +84,21 @@ impl fmt::Write for BaseUart {
     }
 }
 
-struct UartState {
-    uart: BaseUart,
+pub(crate) struct UartState {
     rx: RingBuf<u8, 64>,
     tx: RingBuf<u8, 64>,
 }
 
 impl UartState {
-    fn update_interrupts(&self) {
+    fn update_interrupts(&self, uart: &BaseUart) {
         let rx = if self.rx.is_full() { 0 } else { IER_RX };
         let tx = if self.tx.is_empty() { 0 } else { IER_TX };
-        self.uart.write_register(IER, rx | tx);
+        uart.write_register(IER, rx | tx);
     }
 }
 
 pub(crate) struct Uart {
+    uart: BaseUart,
     state: IsrSpinLock<UartState>,
     read_lock: SleepLock,
     write_lock: SleepLock,
@@ -110,8 +110,8 @@ pub(crate) struct Uart {
 impl Uart {
     pub const unsafe fn new(base: usize, plic_source: PlicSource) -> Self {
         Self {
+            uart: BaseUart { base },
             state: IsrSpinLock::new(UartState {
-                uart: BaseUart { base },
                 rx: RingBuf::new(),
                 tx: RingBuf::new(),
             }),
@@ -127,11 +127,12 @@ impl Uart {
         plic::register_handler(self.plic_source, self, hart);
 
         self.state.with(|state| {
-            state.uart.write_register(LCR, 0x03); // 8N1, DLAB=0
-            state.update_interrupts();
+            self.uart.write_register(LCR, 0x03); // 8N1, DLAB=0
+            state.update_interrupts(&self.uart);
         });
     }
 
+    #[allow(dead_code)]
     pub(crate) fn direct<R>(&self, f: impl FnOnce(&mut BaseUart) -> R) -> R {
         // Basically, disable the interrupt-based behavior and provide
         // a function with direct access to polling-based UART operations
@@ -139,25 +140,38 @@ impl Uart {
         // First, we enter a critical section with interrupts disabled
         self.state.with(|state| {
             // Disable interrupts at the UART so other harts aren't affected
-            let ier_old = state.uart.read_register(IER);
-            state.uart.write_register(IER, 0);
+            let ier_old = self.uart.read_register(IER);
+            self.uart.write_register(IER, 0);
 
             // Use polling to flush the tx buffer
             let was_full = state.tx.is_full();
             while let Some(byte) = state.tx.pop() {
-                state.uart.write_polled(byte);
+                self.uart.write_polled(byte);
             }
 
             // Run the closure with direct access
-            let result = f(&mut state.uart);
+            let result = unsafe { self.force(f) };
 
             // Restore the UART interrupt state (but tx is empty now)
-            state.uart.write_register(IER, ier_old & !IER_TX);
+            self.uart.write_register(IER, ier_old & !IER_TX);
             if was_full {
                 self.tx_ready.broadcast();
             }
 
             result
+        })
+    }
+
+    pub(crate) fn state_lock(&self) -> &IsrSpinLock<UartState> {
+        &self.state
+    }
+
+    // The caller must guarantee safe access to the UART!
+    // This could look like holding the state lock,
+    // or being the only hart alive with interrupts disabled
+    pub(crate) unsafe fn force<R>(&self, f: impl FnOnce(&mut BaseUart) -> R) -> R {
+        f(&mut BaseUart {
+            base: self.uart.base,
         })
     }
 
@@ -176,12 +190,12 @@ impl Uart {
 impl InterruptHandler for Uart {
     fn on_interrupt(&self) {
         self.state.with(|state| {
-            let status = state.uart.read_register(LSR);
+            let status = self.uart.read_register(LSR);
 
             // Try to read from the UART
             if status & LSR_DR != 0 && !state.rx.is_full() {
                 let was_empty = state.rx.is_empty();
-                state.rx.push(state.uart.read_register(RBR));
+                state.rx.push(self.uart.read_register(RBR));
                 if was_empty {
                     self.rx_ready.broadcast();
                 }
@@ -191,14 +205,14 @@ impl InterruptHandler for Uart {
             if status & LSR_THRE != 0 {
                 let was_full = state.tx.is_full();
                 if let Some(byte) = state.tx.pop() {
-                    state.uart.write_register(THR, byte);
+                    self.uart.write_register(THR, byte);
                     if was_full {
                         self.tx_ready.broadcast();
                     }
                 }
             }
 
-            state.update_interrupts();
+            state.update_interrupts(&self.uart);
         });
     }
 }
@@ -231,7 +245,7 @@ impl Read for UartReader<'_> {
 
         self.0.rx_ready.with(&self.0.state, |state| {
             let read = state.rx.read(buf);
-            state.update_interrupts();
+            state.update_interrupts(&self.0.uart);
             read
         })
     }
@@ -263,7 +277,7 @@ impl Write for UartWriter<'_> {
     fn write_byte(&mut self, byte: u8) -> Result {
         self.0.tx_ready.with(&self.0.state, |state| {
             state.tx.push(byte);
-            state.update_interrupts();
+            state.update_interrupts(&self.0.uart);
         });
         Ok(())
     }

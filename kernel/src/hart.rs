@@ -75,3 +75,11 @@ pub(crate) fn threads() -> *mut HartThreads {
 pub(crate) fn me() -> Hart {
     unsafe { (*state()).hart }
 }
+
+pub(crate) fn try_me() -> Option<Hart> {
+    let state = sscratch::read() as *const HartState;
+    if state.is_null() {
+        return None;
+    }
+    Some(unsafe { (*state).hart })
+}

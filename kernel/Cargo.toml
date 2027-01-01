@@ -15,4 +15,3 @@ mod_module_files = "deny"
 riscv = { version = "0.16.1", features = ["s-mode"] }
 riscv-peripheral = "0.5.1"
 riscv-rt = { version = "0.18.0", features = ["s-mode"] }
-spin = { version = "0.12.3", default-features = false, features = ["spin_mutex"] }
