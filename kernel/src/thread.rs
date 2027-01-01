@@ -2,7 +2,7 @@ use crate::{debug::debug, hart, locks::IsrSpinLock};
 use core::{hint::spin_loop, mem::MaybeUninit};
 #[cfg(debug_assertions)]
 use riscv::HartIdNumber;
-use riscv::interrupt;
+use riscv::{interrupt, register::sstatus};
 
 const MAX_NUM_THREADS: usize = 16;
 const STACK_SIZE: usize = 4096;
@@ -206,8 +206,19 @@ pub(crate) unsafe fn idle() -> ! {
 }
 
 pub(crate) fn yield_now() {
+    // If you want to yield_now while holding a lock, use a SleepLock/Condition
+    // instead of an IsrSpinLock
+    assert!(
+        sstatus::read().sie(),
+        "yield_now requires interrupts to be enabled"
+    );
+
     suspend(false);
+
+    // When we get here, interrupts got disabled, so re-enable them
     unsafe { interrupt::enable() }
+
+    // Return to the caller
 }
 
 fn suspend(exiting: bool) {
