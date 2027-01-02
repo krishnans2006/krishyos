@@ -1,7 +1,7 @@
 use crate::{debug::debug, thread::HartThreads};
 use core::{mem::MaybeUninit, num::NonZeroUsize};
 use riscv::{HartIdNumber, register::sscratch};
-use riscv_peripheral::aclint::mswi::MSIP;
+use riscv_peripheral::aclint::{mswi::MSIP, sswi::SETSSIP};
 
 #[repr(usize)]
 #[riscv::pac_enum(unsafe HartIdNumber)]
@@ -14,7 +14,13 @@ pub(crate) enum Hart {
 }
 
 const HART_COUNT: usize = Hart::MAX_HART_ID_NUMBER + 1;
+
+impl Hart {
+    pub(crate) const ALL: [Self; HART_COUNT] = [Self::Hart0, Self::Hart1, Self::Hart2, Self::Hart3];
+}
+
 const MSIP_BASE: usize = 0x0200_0000;
+const SSWI_BASE: usize = 0x02f0_0000;
 
 #[repr(C)]
 pub(crate) struct HartState {
@@ -29,15 +35,31 @@ pub(crate) struct HartState {
 static mut OCTOPUS: [MaybeUninit<HartState>; HART_COUNT] =
     [const { MaybeUninit::uninit() }; HART_COUNT];
 
-pub(crate) fn wake_others() {
-    debug!("Hart 0: Is starting other harts...");
+pub(crate) fn boot_peers() {
+    let current = me();
+    debug!("Hart {}: Is starting other harts...", current.number());
 
-    // We want to trigger a machine software interrupt on harts 1, 2, 3
+    // Trigger a machine software interrupt on each peer hart
     // MSIP registers are located at 0x0200_0000 + 4 * hart_id
     // These registers aren't CSRs (!), we can use the MSIP struct
-    let other_harts = [Hart::Hart1, Hart::Hart2, Hart::Hart3];
-    for hart in other_harts {
-        unsafe { MSIP::new(MSIP_BASE + 4 * hart.number()) }.pend();
+    for hart in Hart::ALL {
+        if hart != current {
+            unsafe { MSIP::new(MSIP_BASE + 4 * hart.number()) }.pend();
+        }
+    }
+}
+
+pub(crate) fn wake_peers() {
+    let current = me();
+
+    // Trigger a supervisor software interrupt on each peer hart
+    // This can be done through M-mode (mip.SSIP) or a separate device (SSWI)
+    // We use SSWI since it's easier
+    // SSWI registers are located at 0x02f0_0000 + 4 * hart_id
+    for hart in Hart::ALL {
+        if hart != current {
+            unsafe { SETSSIP::new(SSWI_BASE + 4 * hart.number()) }.pend();
+        }
     }
 }
 

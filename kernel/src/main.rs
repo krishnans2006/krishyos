@@ -39,7 +39,7 @@ fn main(hart_id: usize) -> ! {
     debug!("Hart {hart_id}: Is up!");
 
     if hart == Hart::Hart0 {
-        hart::wake_others();
+        hart::boot_peers();
 
         thread::spawn(|| {
             let mut uart = &UART0;

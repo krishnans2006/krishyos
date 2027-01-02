@@ -1,8 +1,11 @@
 use crate::{debug::debug, hart, locks::IsrSpinLock};
-use core::{hint::spin_loop, mem::MaybeUninit};
+use core::mem::MaybeUninit;
 #[cfg(debug_assertions)]
 use riscv::HartIdNumber;
-use riscv::{interrupt, register::sstatus};
+use riscv::{
+    asm, interrupt,
+    register::{sie, sip, sstatus},
+};
 
 const MAX_NUM_THREADS: usize = 16;
 const STACK_SIZE: usize = 4096;
@@ -114,10 +117,14 @@ pub(crate) fn spawn(entrypoint: fn()) -> Result<(), NoThreadSlots> {
         }
 
         Err(NoThreadSlots)
-    })
+    })?;
+
+    // We added a thread, so wake up any idle harts
+    hart::wake_peers();
+    Ok(())
 }
 
-// Idle thread, periodically schedules threads when available
+// Idle thread, schedules threads when available
 pub(crate) unsafe fn idle() -> ! {
     debug!("Hart {}: Entering idle thread", hart::me().number());
 
@@ -178,7 +185,7 @@ pub(crate) unsafe fn idle() -> ! {
         });
 
         // If we found a thread to run, switch to it
-        // Otherwise, just spin for a bit and check again
+        // Otherwise, wait for a supervisor software interrupt from another hart
         if let Some(slot) = next {
             debug!("Hart {}: Switching to thread {slot}", hart::me().number());
 
@@ -190,18 +197,31 @@ pub(crate) unsafe fn idle() -> ! {
 
             debug!("Hart {}: Returned to idle thread", hart::me().number());
         } else {
-            unsafe { interrupt::enable() }
+            // Enable sie.SSIE so we get woken up from wfi
+            // Note that global interrupts (sstatus.SIE) are still disabled
+            // that's okay and ideal - we don't want to handle it as a trap
+            unsafe { sie::set_ssoft() }
 
-            // In the future, use software interrupts and wfi
-            for _ in 0..1024 {
-                spin_loop();
+            asm::wfi();
+
+            unsafe {
+                // We're no longer idle so disable sie.SSIE again
+                sie::clear_ssoft();
+                // And clear the pending software interrupt since we're handling it now
+                sip::clear_ssoft();
             }
 
+            // Quickly enable interrupts so we can handle them if needed
+            // For example, if we got woken up because of a timer interrupt (or other)
+            // instead of a software interrupt, we want to handle it through the trap handler
+            // In these cases we will get back here in the next loop iteration
+            // since there will still be no threads to run
+            unsafe { interrupt::enable() }
             interrupt::disable();
         }
 
         // At this point, we either just returned from a thread
-        // or we didn't find a thread to run and just spun for a bit
+        // or we didn't find a thread to run, idled, and got woken up
     }
 }
 
@@ -333,13 +353,14 @@ impl<T> Condition<T> {
     }
 
     pub(crate) fn broadcast(&self) {
-        self.waiters.with(|waiters| {
+        let became_ready = self.waiters.with(|waiters| {
             // Nobody is waiting for this condition
             if !waiters.contains(&true) {
-                return;
+                return false;
             }
 
             SCHEDULER.with(|_| unsafe {
+                let mut became_ready = false;
                 for (slot, waiting) in waiters.iter_mut().enumerate() {
                     if !*waiting {
                         continue;
@@ -354,15 +375,23 @@ impl<T> Condition<T> {
                             entrypoint,
                             notified: true,
                         },
-                        State::Waiting(entrypoint) => State::Ready(entrypoint),
+                        State::Waiting(entrypoint) => {
+                            became_ready = true;
+                            State::Ready(entrypoint)
+                        }
                         _ => unreachable!("condition waiter is not parking or waiting"),
                     };
 
                     // We woke up the thread so it's no longer waiting
                     *waiting = false;
                 }
-            });
+                became_ready
+            })
         });
+
+        if became_ready {
+            hart::wake_peers();
+        }
     }
 }
 
