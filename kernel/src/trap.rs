@@ -4,6 +4,10 @@ use riscv::{
 };
 use riscv_rt::TrapFrame;
 
+// The default exception and interrupt handlers
+// These are overridden for specific exceptions/interrupts throughout the kernel
+// (e.g., plic.rs for external interrupts)
+
 #[unsafe(export_name = "ExceptionHandler")]
 extern "C" fn exception_handler(_frame: &TrapFrame) {
     let code = csr_scause::read().code();
